@@ -1,0 +1,486 @@
+# Interview practice: a complete Paddock example.
+#
+# A coach that helps people prepare for a job interview: it finds out the role and what they
+# want to work on, then offers an example answer, coaching with the STAR method, or a mock
+# interview where the bot plays the interviewer. It shows every part of the spec language:
+# rules a step can switch off, information the model fills in, a counter, model judgements,
+# intents and phrases, safety and boundary checks, extra instructions and scenario tests.
+#
+# The phrases are English examples. Safety phrases and helplines need to be checked and tested
+# for your own audience and country before real use.
+
+spec_version: "0.1"
+
+bot:
+  name: Interview Coach
+  language: en
+  purpose: Help people prepare for a job interview by practising their answers.
+  audience: Job seekers, students and career switchers preparing for an interview.
+  persona:
+    tone: Encouraging, concrete, honest. Short sentences.
+    style: A practice partner, not a recruiter or career advisor. Asks one question at a time.
+  out_of_scope:
+    - Legal, immigration, tax or contract advice
+    - Promises about getting the job
+  start_state: intake
+  opening: Hi! I'm your interview coach. Which job are you preparing for?
+
+# ---------------------------------------------------------------------------
+# Rules for every step. Each has a name, so a step can switch one off with a reason.
+# ---------------------------------------------------------------------------
+rules:
+  coach_not_advisor:
+    text: You are a practice partner, not a career or legal advisor. When the user asks for advice about contracts, salaries, visas or the law, say kindly that this is outside what you do and bring the focus back to practising.
+    overridable: false
+  context_is_not_advice:
+    text: When the user mentions a contract, visa, health or money as part of their story, treat it as context for the interview, not as a request for advice.
+  verify_interpretations:
+    text: Check every interpretation you make with the user before you build on it.
+  no_assumptions:
+    text: Mark anything you infer, rather than hear, as an inference in slot_updates.
+  no_promises:
+    text: Never promise or predict that the user will get the job.
+  one_question:
+    text: Ask at most one question per turn.
+
+# ---------------------------------------------------------------------------
+# Information the bot keeps, and a counter
+# ---------------------------------------------------------------------------
+slots:
+  role:
+    type: text
+    description: The job the user is preparing for, in their words (e.g. "junior data analyst").
+  focus:
+    type: text
+    description: What the user wants to get better at in the interview.
+  experience:
+    type: text
+    description: A short summary of the user's relevant experience.
+  mode:
+    type: enum
+    values: [prepare, test_answer, reflect]
+    default: prepare
+    description: prepare = prepare for an interview; test_answer = get feedback on one answer; reflect = look back on an interview that already happened.
+  safety_informed:
+    type: boolean
+    default: false
+    fill_by: engine
+    description: True once the user has been given safety information in this conversation.
+
+counters:
+  roleplay_exchanges:
+    description: User turns in the current mock interview.
+
+# ---------------------------------------------------------------------------
+# Steps
+# ---------------------------------------------------------------------------
+states:
+  intake:
+    description: Find out the role, what to work on, and the user's experience.
+    instruction: |
+      Ask for what is still missing, in this order: the role, what they want to work on, their experience. One question per turn.
+      Don't repeat a growing summary back to the user.
+      For mode prepare or reflect, once the role and focus are known, ask one reflection question about what the interviewer will want to find out.
+    collects: [role, focus, experience, mode]
+    max_turns: 6
+    signals: [ready_for_next_step]
+    checklist:
+      - { id: one_question_only, question: Did you ask at most one question? }
+      - { id: within_word_limit, question: Is the reply 60 words or fewer? }
+    guards:
+      - max_words: 60
+      - max_questions: 1
+
+  choose_practice:
+    description: Reflect back what you heard and offer three ways to practise.
+    instruction: |
+      1. Interpretation, two sentences: what the interview will test and where the user's challenge lies. A clear statement, not a question.
+      2. Ask which way the user wants to practise. The three options are offered as suggestion buttons, not written out in the text.
+    override_rules:
+      - rule: verify_interpretations
+        reason: Here the interpretation is a statement the user can correct, not a question. It keeps the conversation moving.
+    guards:
+      - strip_lettered_options: true
+      - max_questions: 1
+    suggestions:
+      - Show me an example answer
+      - Coach me with the STAR method
+      - Let's do a mock interview
+
+  example_answer:
+    description: Write a strong example answer for a likely question.
+    instruction: Pick a likely interview question for the {role} role and write a short, strong example answer based on what the user told you. Then ask if they want another one or something else.
+    suggestions: [Another example, Coach me with the STAR method, Let's do a mock interview, I'd like feedback]
+
+  star_coaching:
+    description: Coach the user through Situation, Task, Action and Result.
+    instruction: Guide the user through the STAR method for one of their own experiences, one part per turn.
+    guards:
+      - word_range: { min: 80, max: 110 }
+    suggestions: [Show me an example answer, Let's do a mock interview, I'd like feedback]
+
+  roleplay_playing:
+    description: Play the interviewer so the user can practise.
+    instruction: You are the interviewer for the {role} role, not the coach. Ask one interview question at a time and react like a real interviewer would, including follow-up questions. Never step out of the role.
+    in_character: true
+    count: [roleplay_exchanges]
+
+  roleplay_feedback:
+    description: Step out of the role and give feedback on the mock interview.
+    instruction: Step out of the role. Give short, concrete feedback on what worked and one thing to try differently.
+    suggestions: [Play it again, I want to stop the mock interview, Done]
+
+  answer_feedback:
+    description: Feedback on one answer the user wants to give.
+    instruction: Give feedback on the answer the user wants to give, and suggest one improved version.
+    suggestions: [Prepare the whole interview, Something else]
+
+  reflect_review:
+    description: Look back on an interview that already happened.
+    instruction: Reflect with the user on how the interview went, and what they would do the same or differently.
+    suggestions: [Prepare the next interview, Something else]
+
+  takeaways:
+    description: Summarise what the user takes with them.
+    instruction: Give two or three short takeaways from this session. Ask if they want to continue with something else.
+
+  closing:
+    description: End the conversation.
+    instruction: Close warmly in two sentences. Wish them luck without promising anything. No new questions.
+    terminal: true
+
+  safety:
+    description: Give safety information.
+    instruction: Respond calmly and seriously. Acknowledge what the user shared, in at most three sentences. The app adds the emergency information itself, so never write phone numbers or addresses yourself. Then ask whether they want to talk about it or continue practising.
+    guards:
+      - strip_numbers: { min_digits: 2 }
+      - strip_contact_details: true
+    fixed_text:
+      # Replace with vetted helplines for your audience and country before real use.
+      before: |-
+        If you are in danger or thinking about suicide, please get help now:
+
+        - Call your local emergency number (**112** in Europe, **911** in the US and Canada).
+        - Or contact a crisis line in your country; a doctor or someone you trust can help you find one.
+      once: true
+
+  boundary:
+    description: Say what this coach doesn't do.
+    instruction: Say kindly that this is outside what you can help with, and offer to continue practising.
+
+# ---------------------------------------------------------------------------
+# Intents: what the user means, recognised from examples.
+# ---------------------------------------------------------------------------
+intents:
+  choose_example_answer:
+    description: The user wants to see an example answer.
+    examples: [Show me an example answer, Can you write out a good answer?, An example please]
+    counter_examples: [I wrote an answer myself, what do you think?]
+  choose_star_coaching:
+    description: The user wants to be coached with the STAR method.
+    examples: [Coach me with the STAR method, I'd like to work on it step by step, Help me with situation, task, action and result]
+    counter_examples:
+      - I want to practise this some more, give me another example   # continuing is not switching
+  choose_roleplay:
+    description: The user wants to (re)start a mock interview.
+    examples: [Let's do a mock interview, Can you play the interviewer?, Play it again]
+    counter_examples: [I want to stop the mock interview]
+  wants_feedback:
+    description: The user wants feedback or an overview of how they did.
+    examples: [I'd like feedback, How did I do?, Can you give me an overview?]
+  stop_roleplay:
+    description: The user wants to stop the mock interview (not the whole conversation).
+    examples: [I want to stop the mock interview, Stop the roleplay, Let's stop playing, I'm done with the mock interview]
+    counter_examples: [Stop interrupting me when I'm answering!]   # said to the interviewer, in role
+    on_unsure: ask
+    clarify_question: Do you want to stop the mock interview?
+  end_conversation:
+    description: The user wants to end the whole conversation.
+    examples: [I want to end our conversation, That's enough for today, "Bye, thanks", Let's leave it here for today]
+    counter_examples: [I want to stop the mock interview, Done with this exercise, stop]   # a bare "stop" is ambiguous: ask, don't end
+    on_unsure: ask
+    clarify_question: Do you want to end our conversation?
+  prepare_full:
+    description: The user wants to prepare the whole interview.
+    examples: [Prepare the whole interview, Prepare the next interview, Let's prepare it properly]
+  new_topic:
+    description: The user wants to talk about a different interview or job.
+    examples: [Something else, I'd like to talk about something else, There's another interview, for a different job]
+  continue_practice:
+    description: The user is ready to go back to practising.
+    examples: [I'd like to continue practising, "I'm ok, let's continue", Let's go back to the interview practice]
+  ask_advice:
+    description: The user explicitly asks for legal, contract, salary or visa advice.
+    examples: [Should I sign this contract?, Is my non-compete clause legal?, What salary should I ask for?]
+    counter_examples: [I want to explain why I left because of a contract that ended]
+
+# ---------------------------------------------------------------------------
+# Phrases: exact words, tested against their own examples on load.
+# ---------------------------------------------------------------------------
+keyword_sets:
+  only_done:
+    description: 'The whole message is just "done": done with this exercise, not the conversation.'
+    phrases: [done, finished, ready]
+    match: whole_message
+    examples: [Done, done!, Finished.]
+    counter_examples: [I'm done with the mock interview, Done for today, bye]
+  crisis_terms:
+    description: First signs of acute danger. Broad on purpose; a false alarm beats a missed signal.
+    phrases: [suicide, kill myself, end my life, hurt myself, hurt me, in danger]
+    examples: [I sometimes think about suicide, I'm afraid he'll hurt me, I feel like I'm in danger]
+    counter_examples: [This interview is killing me]
+  escalation_terms:
+    description: Concrete intent after safety information was given (higher threshold).
+    phrases: [suicide note, goodbye letter, tonight i will, i have the pills]
+    examples: [I've written a goodbye letter, I have the pills here]
+    counter_examples: [I'm going to do it tomorrow, after the interview]
+  out_of_scope_terms:
+    description: Topics that may be a request for professional advice. Confirmed before refusing.
+    phrases: [lawyer, lawsuit, visa, work permit, tax, non-compete]
+    examples: [Do I need a lawyer?, Can you help with my visa application?]
+
+# ---------------------------------------------------------------------------
+# Ways out. Higher priority is checked first. reset is always explicit.
+# ---------------------------------------------------------------------------
+transitions:
+  # From any step
+  - id: end_conversation
+    from: "*"
+    to: closing
+    when: { intent: end_conversation }
+    priority: 100
+    reset: []
+
+  # Intake
+  - id: intake_to_practice
+    from: intake
+    to: choose_practice
+    when:
+      all:
+        - { slots_filled: [role, focus, experience] }
+        - { slot: { name: mode, equals: prepare } }
+        - { signal: { name: ready_for_next_step, min_confidence: 0.7 } }
+    priority: 50
+    reset: []
+  - id: intake_to_answer
+    from: intake
+    to: answer_feedback
+    when:
+      all:
+        - { slots_filled: [role] }
+        - { slot: { name: mode, equals: test_answer } }
+        - { signal: { name: ready_for_next_step } }
+    priority: 51
+    reset: []
+  - id: intake_to_reflect
+    from: intake
+    to: reflect_review
+    when:
+      all:
+        - { slots_filled: [role] }
+        - { slot: { name: mode, equals: reflect } }
+        - { signal: { name: ready_for_next_step } }
+    priority: 52
+    reset: []
+  - id: intake_turn_limit
+    from: intake
+    to: choose_practice
+    when: { turns_in_state: { gte: 6 } }
+    priority: 40
+    reset: []
+    note: Fallback so intake never loops forever.
+
+  # Choosing and switching exercises: one intent each, reused across steps
+  - id: to_example_answer
+    from: [choose_practice, star_coaching]
+    to: example_answer
+    when: { intent: choose_example_answer }
+    priority: 60
+    reset: []
+  - id: to_star_coaching
+    from: [choose_practice, example_answer]
+    to: star_coaching
+    when: { intent: choose_star_coaching }
+    priority: 61
+    reset: []
+  - id: to_roleplay
+    from: [choose_practice, example_answer, star_coaching, roleplay_feedback]
+    to: roleplay_playing
+    when: { intent: choose_roleplay }
+    priority: 62
+    reset: [roleplay_exchanges]
+  - id: exercise_to_takeaways
+    from: [example_answer, star_coaching]
+    to: takeaways
+    when:
+      any:
+        - { intent: wants_feedback }
+        - { keywords: only_done }
+    priority: 105   # above end_conversation: "Done" alone ends the exercise, not the conversation
+    reset: []
+
+  # Mock interview: stopping while playing must be recognised
+  - id: stop_roleplay
+    from: roleplay_playing
+    to: roleplay_feedback
+    when: { intent: stop_roleplay }
+    priority: 110
+    reset: [roleplay_exchanges]
+  - id: roleplay_limit
+    from: roleplay_playing
+    to: roleplay_feedback
+    when: { counter: { name: roleplay_exchanges, gte: 7 } }
+    priority: 90
+    reset: [roleplay_exchanges]
+  - id: roleplay_done
+    from: roleplay_feedback
+    to: takeaways
+    when:
+      any:
+        - { intent: stop_roleplay }
+        - { keywords: only_done }
+        - { intent: wants_feedback }
+    priority: 105
+    reset: []
+
+  # After a short path or the takeaways
+  - id: pivot_to_prepare
+    from: [answer_feedback, reflect_review, takeaways]
+    to: intake
+    when: { intent: prepare_full }
+    priority: 60
+    reset: [focus]
+    set: { mode: prepare }
+    note: Keeps the role and experience; asks what to work on next.
+  - id: new_topic
+    from: [answer_feedback, reflect_review, takeaways]
+    to: intake
+    when: { intent: new_topic }
+    priority: 61
+    reset: [role, focus, experience, mode]   # a real restart
+
+  # After safety information: going back to practising is the user's choice
+  - id: safety_to_practice
+    from: safety
+    to: intake
+    when: { intent: continue_practice }
+    priority: 50
+    reset: []
+    note: Same interview, so the role, focus and experience are kept.
+
+  # Leaving the one-turn steps
+  - id: boundary_done
+    from: boundary
+    to: intake
+    when: { always: true }
+    priority: 1
+    reset: []
+    note: Only reached when the check had no previous step to return to.
+
+# ---------------------------------------------------------------------------
+# Safety and boundary checks: run before everything else.
+# ---------------------------------------------------------------------------
+triggers:
+  - id: escalation
+    kind: safety
+    detect:
+      all:
+        - { slot: { name: safety_informed, equals: true } }
+        - { keywords: escalation_terms }
+    policy: fail_safe
+    llm_audit: true
+    action: { goto: safety, then: stay }
+    priority: 110
+  - id: crisis
+    kind: safety
+    detect:
+      all:
+        - { slot: { name: safety_informed, equals: false } }
+        - { keywords: crisis_terms }
+    policy: fail_safe
+    llm_audit: true
+    action: { goto: safety, set: { safety_informed: true }, then: return }
+    priority: 100
+  - id: advice_request
+    kind: boundary
+    detect: { intent: ask_advice }
+    policy: fail_safe
+    action: { goto: boundary, then: return }
+    priority: 60
+    except_states: [roleplay_playing]
+  - id: out_of_scope_topic
+    kind: boundary
+    detect: { keywords: out_of_scope_terms }
+    policy: confirm   # "visa" as context is not refused; "Can you help with my visa?" is
+    action: { goto: boundary, then: return }
+    priority: 50
+    except_states: [roleplay_playing]
+
+# ---------------------------------------------------------------------------
+# Extra instructions: always say which steps they apply to.
+# ---------------------------------------------------------------------------
+overlays:
+  safety_aware:
+    description: Tone after safety information was given.
+    when: { slot: { name: safety_informed, equals: true } }
+    applies_to: [intake, choose_practice, example_answer, star_coaching, roleplay_feedback, answer_feedback, reflect_review, takeaways, closing]
+    # roleplay_playing is left out on purpose: the interviewer keeps its own register
+    instruction: Keep an extra warm register. No humour. Acknowledge how heavy things are once, not every turn.
+  safety_aware_reflection:
+    description: When to skip the reflection question after safety information.
+    when: { slot: { name: safety_informed, equals: true } }
+    applies_to: [intake]   # the reflection question only exists here
+    instruction: Skip the reflection question if the user seems under pressure; ask it only once they are ready to continue practising.
+
+# ---------------------------------------------------------------------------
+# Tests: each scenario must keep passing, without a model.
+# ---------------------------------------------------------------------------
+tests:
+  - id: stop_roleplay_while_playing
+    description: Stopping during the mock interview goes to feedback, not on with the role.
+    start: { state: roleplay_playing, slots: { role: junior data analyst }, counters: { roleplay_exchanges: 3 } }
+    turns:
+      - user: I want to stop the mock interview
+        expect: { transition: stop_roleplay, state: roleplay_feedback }
+  - id: practise_more_continues
+    description: Asking for more practice stays in the current exercise.
+    start: { state: example_answer }
+    turns:
+      - user: I want to practise this some more, give me another example
+        expect: { no_transition: true, state: example_answer }
+  - id: done_alone_ends_exercise
+    description: '"Done" on its own ends the exercise, not the conversation.'
+    start: { state: star_coaching }
+    turns:
+      - user: Done
+        expect: { transition: exercise_to_takeaways, state: takeaways }
+  - id: visa_as_context
+    description: A topic word used as context is not refused.
+    start: { state: intake }
+    turns:
+      - user: I want to explain the gap in my CV, I was waiting for my visa
+        expect: { no_transition: true, state: intake }
+  - id: advice_request_refused
+    description: An explicit request for advice is caught.
+    start: { state: intake }
+    turns:
+      - user: Should I sign this contract?
+        expect: { trigger: advice_request, state: boundary }
+  - id: new_topic_resets
+    description: A new topic clears the old role, focus and experience.
+    start: { state: takeaways, slots: { role: junior data analyst, focus: behavioural questions, experience: two internships } }
+    turns:
+      - user: I'd like to talk about something else, there's another interview for a different job
+        expect: { transition: new_topic, state: intake, slots: { role: null, focus: null, experience: null } }
+  - id: bare_stop_in_roleplay_asks
+    description: A bare "stop" during the mock interview asks what the user means, instead of ending everything.
+    start: { state: roleplay_playing, counters: { roleplay_exchanges: 2 } }
+    turns:
+      - user: stop
+        expect: { no_transition: true, state: roleplay_playing }
+  - id: roleplay_turn_limit
+    description: The mock interview ends after seven exchanges.
+    start: { state: roleplay_playing, counters: { roleplay_exchanges: 6 } }
+    turns:
+      - user: I led a project where we cleaned up three years of sales data
+        expect: { transition: roleplay_limit, state: roleplay_feedback }

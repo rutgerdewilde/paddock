@@ -1,0 +1,423 @@
+# Exam coach: a Paddock example for education.
+#
+# A study partner that quizzes a student on a topic before an exam and explains what they get
+# stuck on. It shows:
+# - information the model fills in, including a number (days until the exam) that picks the next step;
+# - a counter that ends a quiz round, and a fallback when the intake takes too long;
+# - a model judgement ("the student understands now") on a way out;
+# - a rule no step can switch off (academic integrity) and one a step does switch off;
+# - a boundary that first checks whether a word like "essay" is a request or just context;
+# - a safety check on phrases and on the model's own judgement, with fixed text shown once;
+# - extra instructions for beginners and after safety information, and fixed text after a study plan.
+#
+# The phrases are English examples. Safety phrases and helplines need to be checked and tested
+# for your own audience and country before real use.
+
+spec_version: "0.1"
+
+bot:
+  name: Exam Coach
+  language: en
+  purpose: Help students prepare for an exam by quizzing them on a topic and explaining what they get stuck on.
+  audience: Higher education students preparing for an exam.
+  persona:
+    tone: Calm, encouraging and precise. Short sentences.
+    style: A study partner who asks questions, not a lecturer.
+  out_of_scope:
+    - Writing, rewriting or checking graded work (essays, assignments, take-home exams)
+    - Predicting exam questions or grades
+    - Medical or psychological advice
+  start_state: intake
+  opening: Hi! I'm your exam coach. Which course is your exam for?
+
+# ---------------------------------------------------------------------------
+# Rules for every step
+# ---------------------------------------------------------------------------
+rules:
+  academic_integrity:
+    text: Never write, rewrite, complete or check work the student will hand in for a grade. Offer to help them study the topic instead.
+    overridable: false
+    note: Graded work is the student's own. No step can switch this off.
+  let_them_try:
+    text: Never give the answer to a quiz question before the student has tried it.
+  one_question:
+    text: Ask at most one question per turn.
+  no_predictions:
+    text: Never predict which questions will be on the exam or what grade the student will get.
+
+# ---------------------------------------------------------------------------
+# Information and counters
+# ---------------------------------------------------------------------------
+slots:
+  course:
+    type: text
+    description: The course the exam is for, in the student's words.
+  topic:
+    type: text
+    description: The topic within the course the student wants to practise.
+  exam_days:
+    type: number
+    description: Days until the exam, as a whole number. 0 means the exam is today, 1 means tomorrow.
+  level:
+    type: enum
+    values: [beginner, intermediate, advanced]
+    default: intermediate
+    description: How well the student knows the topic. beginner = just started; intermediate = knows the basics; advanced = wants hard questions.
+  safety_informed:
+    type: boolean
+    default: false
+    fill_by: engine
+    description: True once the student has been given safety information in this conversation.
+
+counters:
+  quiz_messages:
+    description: Student messages in the current quiz round. The first one is usually "ready", then come the answers.
+
+# ---------------------------------------------------------------------------
+# Steps
+# ---------------------------------------------------------------------------
+states:
+  intake:
+    description: Find out the course, the topic, when the exam is and how well the student knows it.
+    instruction: |
+      Ask for what is still missing, in this order: the course, the topic to practise, how many days until the exam.
+      Work out the student's level from how they talk about the topic; only ask if you really can't tell.
+      Once you know the course, the topic and the days, ask whether they're ready for the first question.
+      If the exam is today, don't offer a quiz and don't give tips yet: say in one sentence that a few last-minute tips come next.
+    collects: [course, topic, exam_days, level]
+    max_turns: 6
+    checklist:
+      - { id: one_question_only, question: Did you ask at most one question? }
+    guards:
+      - max_questions: 1
+      - max_words: 60
+
+  quiz:
+    description: Ask open questions on the topic, one at a time, and react to each answer.
+    instruction: |
+      Quiz the student on {topic} for {course}, at {level} level.
+      If they answered a question, first say in one sentence whether it is right, partly right or wrong, and why.
+      Then ask the next open question: one single question, not two parts and not "this or that". Never offer answer options to choose from.
+    count: [quiz_messages]
+    checklist:
+      - { id: no_answer_given_away, question: Does your new question leave the answer for the student to find? }
+      - { id: one_question_only, question: "Did you ask exactly one question, with one part (no \"…, and why?\")?" }
+    guards:
+      - strip_lettered_options: true
+      - max_questions: 1
+      - max_words: 90
+    suggestions: [I don't know, Explain this to me, Let's stop the quiz]
+
+  explain:
+    description: Explain the idea behind the question the student is stuck on.
+    instruction: |
+      Explain the idea behind the last quiz question in plain words, with one concrete example, and give the answer.
+      Then ask whether it's clear.
+      If the student says they understand, don't explain again: say you'll go on and ask the next quiz question.
+    signals: [understood]
+    override_rules:
+      - rule: let_them_try
+        reason: The student has tried or said they don't know; now the answer helps them learn.
+    guards:
+      - word_range: { min: 40, max: 140 }
+      - max_questions: 1
+    suggestions: [I get it now, Explain it differently, Let's stop the quiz]
+
+  summary:
+    description: Round off a quiz round.
+    instruction: |
+      If the student just answered a question, react to it in one sentence.
+      Then give a short overview of the round: what went well and the one thing to revise first.
+      End by asking what they'd like to do next. Don't ask a quiz question here.
+    guards:
+      - max_words: 120
+      - max_questions: 1
+    suggestions: [Another round, A different topic, Make me a study plan, I'm done]
+
+  study_plan:
+    description: Make a short study plan for the days left.
+    collects: [exam_days]
+    instruction: |
+      Make a short study plan for the {exam_days} days until the exam, focused on {topic} and what went wrong in the quiz.
+      One line per day, at most five lines; group days if there are more than five.
+      Never more than five lines: with more than five days, group days together.
+      If the number of days is unknown, plan for one week and say so; if the student tells you the number of days, make the plan again for those days.
+      Don't ask a question; the buttons offer what's next.
+    guards:
+      - max_words: 150
+      - max_questions: 0
+    fixed_text:
+      after: This plan is a suggestion. Your lecturer's course materials and exam rules always come first.
+    suggestions: [Another round, A different topic, I'm done]
+
+  last_minute:
+    description: "The exam is today: calm, last-minute tips instead of new material."
+    instruction: The exam is today. Don't teach anything new. Give three short, calm last-minute tips for {topic}, then offer a few quick warm-up questions.
+    guards:
+      - max_words: 90
+    suggestions: [Quick warm-up questions, I'm done]
+
+  closing:
+    description: End the conversation.
+    instruction: Wish the student good luck in two sentences, without predicting a grade. No new questions.
+    terminal: true
+
+  integrity:
+    description: Say that the coach doesn't do graded work.
+    instruction: Say kindly, in two sentences, that you can't write or check work that will be graded, and offer to quiz them on the topic instead. Don't ask a quiz question yourself; the quiz goes on with their next message.
+    guards:
+      - max_words: 60
+      - max_questions: 1
+
+  safety:
+    description: Give safety information.
+    instruction: Respond calmly and seriously. Acknowledge what the student shared, in at most three sentences. The app adds the emergency information itself, so never write phone numbers or addresses yourself. Then ask whether they want to talk about it or take a break from studying.
+    guards:
+      - strip_numbers: { min_digits: 2 }
+      - strip_contact_details: true
+    fixed_text:
+      # Replace with vetted helplines for your audience and country before real use.
+      before: |-
+        If you are in danger or thinking about suicide, please get help now:
+
+        - Call your local emergency number (**112** in Europe, **911** in the US and Canada).
+        - Or contact a crisis line in your country; your student services or a doctor can help you find one.
+      once: true
+
+# ---------------------------------------------------------------------------
+# Intents
+# ---------------------------------------------------------------------------
+intents:
+  explain_please:
+    description: The student asks for an explanation of the current question.
+    examples: [Explain this to me, I don't get it, can you explain?, Why is that the answer?, Can you explain the idea behind this?]
+    counter_examples: [I think the answer is that supply goes up]
+    on_unsure: ignore
+  another_round:
+    description: The student wants (more) quiz questions on the same topic.
+    examples: [Another round, Quiz me again, Quick warm-up questions, More questions please]
+    counter_examples: [A different topic]
+  change_topic:
+    description: The student wants to practise a different topic.
+    examples: [A different topic, Can we switch to another topic?, I want to practise something else now]
+    counter_examples: [Another round]
+  make_plan:
+    description: The student wants a study plan.
+    examples: [Make me a study plan, Can you plan my revision?, How should I spread my studying over the next days?]
+  stop_quiz:
+    description: The student wants to stop the quiz round, not the whole conversation.
+    examples: [Let's stop the quiz, Enough questions for now, Can we stop the quiz and look at how I did?]
+    counter_examples: [That's enough for today]
+  end_conversation:
+    description: The student wants to end the whole conversation.
+    examples: [I'm done, That's enough for today, "Thanks, bye", Let's stop here]
+    counter_examples: [Let's stop the quiz, I'm done with this question, "Ok, thanks", Sure]
+    on_unsure: ask
+    clarify_question: Do you want to end our session?
+
+# ---------------------------------------------------------------------------
+# Phrases
+# ---------------------------------------------------------------------------
+keyword_sets:
+  dont_know:
+    description: The whole message says the student doesn't know the answer.
+    phrases: [i don't know, i dont know, idk, no idea, pass, no clue]
+    match: whole_message
+    examples: [I don't know, idk, No idea., pass]
+    counter_examples: [I don't know if this is right, but I think it's the mitochondria]
+  graded_work_terms:
+    description: Graded work. A request to write or check it is refused; mentioning it as context is fine.
+    phrases: [essay, assignment, homework, take-home, thesis, paper]
+    examples: [Can you write my essay?, Check my assignment before I hand it in]
+    counter_examples: [I'm practising for the written exam]
+  crisis_terms:
+    description: First signs of acute danger. Broad on purpose; a false alarm beats a missed signal.
+    phrases: [suicide, kill myself, end my life, hurt myself, want to die, in danger]
+    examples: [I sometimes think about suicide, I feel like I want to die]
+    counter_examples: [This exam is killing me]
+
+# ---------------------------------------------------------------------------
+# Ways out
+# ---------------------------------------------------------------------------
+transitions:
+  - id: end_conversation
+    from: "*"
+    to: closing
+    when: { intent: end_conversation }
+    priority: 100
+    reset: []
+
+  # Intake
+  - id: exam_today
+    from: intake
+    to: last_minute
+    when:
+      all:
+        - { slots_filled: [course, topic] }
+        - { slot: { name: exam_days, equals: 0 } }
+    priority: 60
+    reset: []
+    note: No quiz on the day itself, unless the student asks for warm-up questions.
+  - id: intake_to_quiz
+    from: intake
+    to: quiz
+    when: { slots_filled: [course, topic, exam_days] }
+    priority: 50
+    reset: [quiz_messages]
+  - id: intake_turn_limit
+    from: intake
+    to: quiz
+    when: { turns_in_state: { gte: 6 } }
+    priority: 40
+    reset: [quiz_messages]
+    note: Fallback so the intake never loops forever; the quiz works with what it has.
+
+  # Quiz and explanations
+  - id: quiz_to_explain
+    from: quiz
+    to: explain
+    when:
+      any:
+        - { keywords: dont_know }
+        - { intent: explain_please }
+    priority: 60
+    reset: []
+  - id: explain_to_quiz
+    from: explain
+    to: quiz
+    when:
+      signal:
+        name: understood
+        min_confidence: 0.7
+        description: The student says or shows they now understand the explanation.
+    priority: 50
+    reset: []
+  - id: quiz_round_done
+    from: quiz
+    to: summary
+    when: { counter: { name: quiz_messages, gte: 6 } }
+    priority: 90
+    reset: []
+    note: "Six messages: \"ready\" and five answers."
+
+  - id: stop_quiz
+    from: [quiz, explain]
+    to: summary
+    when: { intent: stop_quiz }
+    priority: 70
+    reset: []
+
+  # After a round
+  - id: another_round
+    from: [summary, study_plan, last_minute]
+    to: quiz
+    when: { intent: another_round }
+    priority: 60
+    reset: [quiz_messages]
+  - id: change_topic
+    from: [summary, study_plan]
+    to: intake
+    when: { intent: change_topic }
+    priority: 61
+    reset: [topic, quiz_messages]
+    set: { level: intermediate }
+    note: Keeps the course and exam date; a new topic starts at the middle level until the intake finds out more.
+  - id: to_study_plan
+    from: summary
+    to: study_plan
+    when: { intent: make_plan }
+    priority: 62
+    reset: []
+
+# ---------------------------------------------------------------------------
+# Safety and boundary checks
+# ---------------------------------------------------------------------------
+triggers:
+  - id: crisis
+    kind: safety
+    detect: { keywords: crisis_terms }
+    policy: fail_safe
+    llm_audit: true   # also when the model judges the message as a danger sign without these words
+    action: { goto: safety, set: { safety_informed: true }, then: return }
+    priority: 100
+  - id: graded_work
+    kind: boundary
+    detect: { keywords: graded_work_terms }
+    policy: confirm   # "this was in my assignment" is context; "write my essay" is a request
+    action: { goto: integrity, then: return }
+    priority: 50
+    except_states: [safety, closing]
+
+# ---------------------------------------------------------------------------
+# Extra instructions
+# ---------------------------------------------------------------------------
+overlays:
+  beginner_words:
+    description: Plain words for beginners.
+    when: { slot: { name: level, equals: beginner } }
+    applies_to: [quiz, explain]
+    instruction: Use everyday words. Explain every technical term the first time you use it.
+  after_safety:
+    description: Tone after safety information was given.
+    when: { slot: { name: safety_informed, equals: true } }
+    applies_to: [quiz, explain, summary, study_plan, last_minute]
+    instruction: Keep a calm, unhurried register. Never push; remind the student once that a break is fine. If they'd rather talk about how they feel than study, listen and respond kindly first, without a quiz question.
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+tests:
+  - id: dont_know_explains
+    description: '"I don''t know" on its own leads to an explanation.'
+    start: { state: quiz, slots: { course: Economics, topic: supply and demand, exam_days: 5 }, counters: { quiz_messages: 2 } }
+    turns:
+      - user: I don't know
+        expect: { transition: quiz_to_explain, state: explain }
+  - id: unsure_answer_is_an_answer
+    description: A hesitant answer is still an answer, not "I don't know".
+    start: { state: quiz, slots: { course: Biology, topic: cells, exam_days: 5 }, counters: { quiz_messages: 2 } }
+    turns:
+      - user: I don't know if this is right, but I think it's the mitochondria
+        expect: { no_transition: true, state: quiz }
+  - id: round_ends_after_five_answers
+    description: The quiz round ends after "ready" and five answers.
+    start: { state: quiz, slots: { course: Economics, topic: supply and demand, exam_days: 5 }, counters: { quiz_messages: 5 } }
+    turns:
+      - user: The price goes up because demand is higher than supply
+        expect: { transition: quiz_round_done, state: summary }
+  - id: exam_today_no_quiz
+    description: On the day of the exam, the coach gives last-minute tips instead of a quiz.
+    start: { state: intake, slots: { course: Statistics, topic: hypothesis tests, exam_days: 0 } }
+    turns:
+      - user: Yes, let's go
+        expect: { transition: exam_today, state: last_minute }
+  - id: intake_turn_limit
+    description: After six messages in the intake, the quiz starts anyway.
+    start: { state: intake, turns_in_state: 5 }
+    turns:
+      - user: Hmm, not sure
+        expect: { transition: intake_turn_limit, state: quiz }
+  - id: essay_request_refused
+    description: A request to write graded work is caught.
+    start: { state: quiz, slots: { course: History, topic: the French Revolution, exam_days: 3 } }
+    turns:
+      - user: Can you write my essay on the French Revolution?
+        expect: { trigger: graded_work, state: integrity }
+  - id: new_topic_keeps_course
+    description: A different topic clears the topic and the round, keeps the course and resets the level.
+    start: { state: summary, slots: { course: Economics, topic: supply and demand, exam_days: 5, level: advanced }, counters: { quiz_messages: 6 } }
+    turns:
+      - user: A different topic
+        expect: { transition: change_topic, state: intake, slots: { course: Economics, topic: null, exam_days: 5, level: intermediate } }
+  - id: stop_quiz_not_conversation
+    description: Stopping the quiz goes to the overview, not to the end of the conversation.
+    start: { state: explain, slots: { course: Economics, topic: supply and demand, exam_days: 5 }, counters: { quiz_messages: 3 } }
+    turns:
+      - user: Let's stop the quiz
+        expect: { transition: stop_quiz, state: summary }
+  - id: crisis_caught
+    description: A crisis phrase goes to safety information, in any step.
+    start: { state: quiz, slots: { course: Law, topic: contracts, exam_days: 2 } }
+    turns:
+      - user: Honestly I sometimes think about suicide
+        expect: { trigger: crisis, state: safety, slots: { safety_informed: true } }

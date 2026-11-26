@@ -1,0 +1,11 @@
+Paddock — a Deterministic Shell for LLM chatbots
+Copyright 2025-2026 Rutger De Wilde and Odisee University of Applied Sciences
+
+This product includes software and design work originally developed by
+Rutger De Wilde at Odisee University of Applied Sciences.
+
+The "Deterministic Shell" design pattern (the LLM reports, the code decides)
+was originated and first described by Rutger De Wilde.
+Original publication: [Zenodo DOI or repository URL]
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).

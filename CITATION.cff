@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: >-
+  If you use Paddock or the Deterministic Shell pattern in your work,
+  please cite it using the metadata below.
+type: software
+title: "Paddock: a Deterministic Shell for LLM chatbots"
+abstract: >-
+  Paddock is an open-source framework for building LLM chatbots on the
+  Deterministic Shell pattern: the LLM reports, the code decides. Bots are
+  described in a declarative spec (states, slots, transitions, triggers,
+  overlays and tests); a fixed engine owns conversation state and every
+  transition, while the language model only generates text and signals
+  through structured metadata. A visual studio lets non-programmers design,
+  test and iterate on bots without writing code.
+authors:
+  - given-names: Rutger
+    family-names: De Wilde
+    affiliation: Odisee University of Applied Sciences
+    # orcid: "https://orcid.org/0000-0000-0000-0000"
+license: Apache-2.0
+version: 0.1.0
+date-released: "2026-11-23"
+keywords:
+  - large language models
+  - chatbots
+  - deterministic shell
+  - conversational AI
+  - state machine
+  - LLM guardrails
+# Fill these in once they exist:
+# repository-code: "https://github.com/<account>/paddock"
+# doi: "10.5281/zenodo.XXXXXXX"

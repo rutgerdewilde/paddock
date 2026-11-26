@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Secrets: API keys and proxy addresses. Copy .env.example instead.
+.env
+.env.*
+!.env.example
+
+# Bots made in the studio, and saved chat sessions: these are your own (or your participants') work
+workspace/
+session*.json
+
+# Build output and caches
+dist/
+studio/dist/
+*.tsbuildinfo
+.vite/
+.cache/
+coverage/
+
+# Test and browser-automation output
+test-results/
+playwright-report/
+shots/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
